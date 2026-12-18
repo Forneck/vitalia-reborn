@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import re
 import secrets
 import stat
+import tempfile
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -39,6 +41,7 @@ P_PRESS_ENTER = r"APERTE ENTER"
 P_MENU = r"\[0\]\s*Deixar este mundo"
 P_WRONG_PASSWORD = r"Senha incorreta"
 P_DENIED = r"(Desculpe-me|nao tem permissao|restrito)"
+P_RECONNECT = r"Reconectando"
 
 MAX_COMMAND_LENGTH = 256
 
@@ -94,11 +97,17 @@ class CredentialStore:
     def put(self, name: str, password: str) -> None:
         data = self._load()
         data[name.lower()] = password
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        os.chmod(tmp, stat.S_IRUSR | stat.S_IWUSR)
-        tmp.replace(self.path)
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(dir=self.path.parent, prefix=".creds-", suffix=".tmp")
+        try:  # mkstemp creates the file exclusively with mode 0600 before any secret is written
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(data, fh, indent=2)
+            os.chmod(tmp_name, stat.S_IRUSR | stat.S_IWUSR)
+            os.replace(tmp_name, self.path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_name)
+            raise
 
     def names(self) -> list[str]:
         return sorted(self._load())
@@ -164,6 +173,19 @@ class SessionManager:
         self.settings = settings
         self.credentials = CredentialStore(settings.credentials_file)
         self.sessions: dict[str, GameSession] = {}
+        self._opening = 0  # connections being authenticated/logged in, counted against max_sessions
+
+    @contextlib.asynccontextmanager
+    async def _slot(self):
+        """Reserve a session slot synchronously (before any await) and release it afterwards."""
+        active = sum(1 for s in self.sessions.values() if not s.client.closed)
+        if active + self._opening >= self.settings.max_sessions:
+            raise BridgeError("Limite de sessões simultâneas da ponte atingido.")
+        self._opening += 1
+        try:
+            yield
+        finally:
+            self._opening -= 1
 
     # -- helpers ---------------------------------------------------------
     def get(self, session_id: str) -> GameSession:
@@ -178,10 +200,7 @@ class SessionManager:
     async def _open(self) -> TelnetClient:
         if not self.settings.key:
             raise BridgeError("Ponte sem chave: defina VITALIA_AIBRIDGE_KEY ou VITALIA_AIBRIDGE_KEY_FILE.")
-        active = [s for s in self.sessions.values() if not s.client.closed]
-        if len(active) >= self.settings.max_sessions:
-            raise BridgeError("Limite de sessões simultâneas da ponte atingido.")
-        client = TelnetClient(self.settings.host, self.settings.port)
+        client = TelnetClient(self.settings.host, self.settings.port, self.settings.max_buffer_chars)
         await client.connect()
         idx, text = await client.wait_for([P_NAME], timeout=20)
         if idx < 0:
@@ -202,6 +221,9 @@ class SessionManager:
         await client.send_line("1")
         await client.wait_quiet(0.5, 4.0)
         intro = client.take_text()
+        return self._register(client, name), intro
+
+    def _register(self, client: TelnetClient, name: str) -> GameSession:
         sess = GameSession(
             id=uuid.uuid4().hex,
             name=name,
@@ -209,7 +231,18 @@ class SessionManager:
             bucket=TokenBucket(self.settings.commands_per_second, self.settings.burst),
         )
         self.sessions[sess.id] = sess
-        return sess, intro
+        return sess
+
+    async def _leave_menu(self, session_id: str, sess: GameSession) -> None:
+        """The character is back at the main menu: leave the game and close the session.
+
+        The bridge never forwards agent input to the menu (where it could delete the
+        character or change the password)."""
+        self.sessions.pop(session_id, None)
+        with contextlib.suppress(ConnectionError, OSError):
+            await sess.client.send_line("0")
+            await sess.client.wait_quiet(0.3, 2.0)
+        await sess.client.close()
 
     @staticmethod
     async def _step(client: TelnetClient, line: str, expect: list[str], error: str, timeout: float = 10) -> int:
@@ -222,6 +255,10 @@ class SessionManager:
 
     # -- public API ------------------------------------------------------
     async def create_character(self, name: str, sex: str, char_class: str, hometown: str) -> tuple[GameSession, str]:
+        async with self._slot():
+            return await self._create_character(name, sex, char_class, hometown)
+
+    async def _create_character(self, name: str, sex: str, char_class: str, hometown: str) -> tuple[GameSession, str]:
         name = validate_name(name)
         sex_c = SEXES.get(sex.strip().lower())
         class_c = CLASSES.get(char_class.strip().lower().replace("é", "e").replace("ã", "a"))
@@ -255,6 +292,10 @@ class SessionManager:
         return await self._enter_game(client, name)
 
     async def login(self, name: str) -> tuple[GameSession, str]:
+        async with self._slot():
+            return await self._login(name)
+
+    async def _login(self, name: str) -> tuple[GameSession, str]:
         name = validate_name(name)
         password = self.credentials.get(name)
         if not password:
@@ -268,7 +309,10 @@ class SessionManager:
             await client.close()
             raise BridgeError("Personagem não existe no servidor.")
         await client.send_line(password)
-        idx, text = await client.wait_for([P_PRESS_ENTER, P_WRONG_PASSWORD, P_DENIED], timeout=10)
+        idx, text = await client.wait_for([P_PRESS_ENTER, P_RECONNECT, P_WRONG_PASSWORD, P_DENIED], timeout=10)
+        if idx == 1:
+            # character was still in the world (link-dead): the server reconnects straight into play
+            return self._register(client, name), text
         if idx != 0:
             await client.close()
             raise BridgeError("Login recusado pelo servidor.")
@@ -278,21 +322,33 @@ class SessionManager:
     async def command(self, session_id: str, command: str, wait: float = 3.0) -> str:
         sess = self.get(session_id)
         command = sanitize_command(command)
+        if command.split()[:1] and command.split()[0].lower() == "quit":
+            raise BridgeError("Use a ferramenta logout para sair do jogo.")
         async with sess.lock:
             await sess.bucket.acquire()
             pending = sess.client.take_text()
             await sess.client.send_line(command)
             await sess.client.wait_quiet(0.4, max(0.5, min(wait, 10.0)))
             out = sess.client.take_text()
+            at_menu = re.search(P_MENU, out) is not None
+            if at_menu:
+                await self._leave_menu(session_id, sess)
         if pending.strip():
             out = "[antes do comando]\n" + pending + "\n[resposta]\n" + out
+        if at_menu:
+            out += "\n[ponte] O personagem saiu do jogo; a sessão foi encerrada. Use login para voltar."
         return out[-self.settings.max_buffer_chars :]
 
     async def read(self, session_id: str, wait: float = 0.0) -> str:
         sess = self.get(session_id)
-        if wait > 0 and not sess.client.peek_text():
-            await sess.client.wait_quiet(min(wait, 30.0), min(wait, 30.0))
-        return sess.client.take_text()[-self.settings.max_buffer_chars :]
+        async with sess.lock:
+            if wait > 0 and not sess.client.peek_text():
+                await sess.client.wait_quiet(min(wait, 30.0), min(wait, 30.0))
+            out = sess.client.take_text()
+            if re.search(P_MENU, out):
+                await self._leave_menu(session_id, sess)
+                out += "\n[ponte] O personagem saiu do jogo; a sessão foi encerrada. Use login para voltar."
+        return out[-self.settings.max_buffer_chars :]
 
     async def logout(self, session_id: str) -> str:
         sess = self.sessions.pop(session_id, None)

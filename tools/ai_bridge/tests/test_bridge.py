@@ -119,3 +119,50 @@ def test_token_bucket_paces():
         return loop.time() - start
 
     assert asyncio.run(run()) >= 0.09
+
+
+def test_ansi_escape_split_across_reads():
+    from vitalia_mcp.telnet import split_incomplete_escape
+
+    head, tail = split_incomplete_escape("texto \x1b[")
+    assert (head, tail) == ("texto ", "\x1b[")
+    assert strip_ansi(tail + "31mvermelho") == "vermelho"
+    assert split_incomplete_escape("ok \x1b[0m") == ("ok \x1b[0m", "")
+
+
+def test_msdp_report_resent_on_reannounce():
+    p, sent, _, _ = make_parser()
+    p.feed(bytes([IAC, WILL, OPT_MSDP]))
+    sent.clear()
+    p.feed(bytes([IAC, WILL, OPT_MSDP]))  # copyover re-announcement
+    assert bytes([IAC, DO, OPT_MSDP]) not in sent
+    assert any(b"REPORT" in s for s in sent)
+
+
+def test_session_slots_reserved_before_await(tmp_path):
+    from vitalia_mcp.session import SessionManager, Settings
+
+    async def run():
+        m = SessionManager(Settings(key="x" * 16, max_sessions=1, credentials_file=tmp_path / "c.json"))
+        async with m._slot():
+            with pytest.raises(BridgeError):
+                async with m._slot():
+                    pass
+        async with m._slot():  # released after the first finished
+            pass
+
+    asyncio.run(run())
+
+
+def test_quit_is_routed_to_logout(tmp_path):
+    from vitalia_mcp.session import GameSession, SessionManager, Settings
+    from vitalia_mcp.telnet import TelnetClient
+
+    async def run():
+        m = SessionManager(Settings(key="x" * 16, credentials_file=tmp_path / "c.json"))
+        client = TelnetClient("127.0.0.1", 1)
+        m.sessions["s"] = GameSession(id="s", name="Teste", client=client, bucket=TokenBucket(10, 1))
+        with pytest.raises(BridgeError):
+            await m.command("s", "quit")
+
+    asyncio.run(run())

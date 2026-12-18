@@ -842,6 +842,10 @@ static void list_one_char(struct char_data *i, struct char_data *ch)
             send_to_char(ch, "%s%s%s ", emotion_colors[emotion_index], emotion_texts[emotion_index], CCYEL(ch, C_NRM));
         }
 
+        /* AI-controlled characters stay identifiable even while disguised */
+        if (PLR_FLAGGED(i, PLR_AI))
+            send_to_char(ch, "%s(IA) ", CCCYN(ch, C_NRM));
+
         send_to_char(ch, "%s%s", CCYEL(ch, C_NRM), i->player.long_descr);
 
         if (AFF_FLAGGED(i, AFF_SANCTUARY))

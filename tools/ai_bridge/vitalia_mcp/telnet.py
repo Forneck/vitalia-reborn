@@ -67,6 +67,19 @@ def strip_ansi(text: str) -> str:
     return _CTRL_RE.sub("", text)
 
 
+_ESC_COMPLETE_RE = re.compile(r"\x1b(\[[0-9;?]*[A-Za-z]|[()][A-Za-z0-9]|[=>])")
+
+
+def split_incomplete_escape(text: str) -> tuple[str, str]:
+    """Split off a trailing ANSI escape that is still incomplete (cut between TCP reads)."""
+    pos = text.rfind("\x1b")
+    if pos < 0 or len(text) - pos > 32:
+        return text, ""
+    if _ESC_COMPLETE_RE.match(text, pos):
+        return text, ""
+    return text[:pos], text[pos:]
+
+
 def parse_msdp(data: bytes) -> dict[str, Any]:
     """Parse an MSDP subnegotiation payload into a dict (tables and arrays nested)."""
     pos = 0
@@ -168,8 +181,9 @@ class TelnetProtocolParser:
                 if opt not in self._enabled_remote:
                     self._enabled_remote.add(opt)
                     self._reply(DO, opt)
-                    if opt == OPT_MSDP:
-                        self._request_msdp()
+                if opt == OPT_MSDP:
+                    # Re-announced after a copyover: REPORT subscriptions are lost, ask again.
+                    self._request_msdp()
                 if opt == OPT_ECHO and self._on_echo:
                     self._on_echo(False)  # server echoes -> hidden input (password)
             elif (WILL, opt) not in self._refused:
@@ -264,9 +278,11 @@ class TelnetProtocolParser:
 class TelnetClient:
     """Async telnet connection that buffers decoded text."""
 
-    def __init__(self, host: str, port: int) -> None:
+    def __init__(self, host: str, port: int, max_buffer_chars: int = 200_000) -> None:
         self.host = host
         self.port = port
+        self.max_buffer_chars = max_buffer_chars
+        self._ansi_tail = ""
         self.reader: asyncio.StreamReader | None = None
         self.writer: asyncio.StreamWriter | None = None
         self.gmcp: dict[str, Any] = {}
@@ -320,9 +336,13 @@ class TelnetClient:
                             cut = len(data) - i
                     break
                 self._decoder_tail = data[cut:]
-                text = data[:cut].decode("utf-8", "replace")
+                text = self._ansi_tail + data[:cut].decode("utf-8", "replace")
+                text, self._ansi_tail = split_incomplete_escape(text)
                 if text:
                     self._text += strip_ansi(text)
+                    if len(self._text) > self.max_buffer_chars:
+                        # keep the newest output; agents that never read must not grow memory forever
+                        self._text = self._text[-self.max_buffer_chars :]
                     self._text_event.set()
         except (ConnectionError, asyncio.IncompleteReadError, OSError):
             pass
