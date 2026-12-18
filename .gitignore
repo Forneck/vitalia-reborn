@@ -194,3 +194,6 @@ src/test/testfile
 ehthumbs.db
 Thumbs.db
 *.o
+
+# AI agent bridge shared secret (never commit)
+/lib/etc/aibridge.key

@@ -93,12 +93,11 @@ const char *position_types[] = {"Morto",    "Mortalmente ferido", "Incapacitado"
 /** Player flags.
  * @pre Must be in the same order as the defines.
  * Must end array with a single newline. */
-const char *player_bits[] = {"KILLER",  "THIEF",    "FROZEN",   "DONTSET", "WRITING", "MAILING",
-                             "CSH",     "SITEOK",   "MUTE",     "NOTITLE", "DELETED", "LOADRM",
-                             "NO_WIZL", "NO_DEL",   "INVST",    "CRYO",    "DEAD", /* You should never see this flag on
-                                                                                      a character in game. */
-                             "IBT_BUG", "IBT_IDEA", "IBT_TYPO", "HTHIEF",  "JAIL",    "TRNS",
-                             "HERETIC", "GHOST",    "\n"};
+const char *player_bits[] = {
+    "KILLER",  "THIEF",    "FROZEN",   "DONTSET", "WRITING", "MAILING", "CSH",     "SITEOK", "MUTE", "NOTITLE",
+    "DELETED", "LOADRM",   "NO_WIZL",  "NO_DEL",  "INVST",   "CRYO",    "DEAD", /* You should never see this flag on
+                                                                                   a character in game. */
+    "IBT_BUG", "IBT_IDEA", "IBT_TYPO", "HTHIEF",  "JAIL",    "TRNS",    "HERETIC", "GHOST",  "AI",   "\n"};
 
 /** Mob action flags.
  * @pre Must be in the same order as the defines.

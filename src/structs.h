@@ -241,6 +241,7 @@
 #define PLR_TRNS 22       /**< Player transcended */
 #define PLR_HERETIC 23    /* Player can't pray */
 #define PLR_GHOST 24      /* Player is a ghost */
+#define PLR_AI 25         /**< Character is controlled by an AI agent (via AI bridge) */
 
 /* Mobile flags: used by char_data.char_specials.act */
 #define MOB_SPEC 0      /**< Mob has a callable spec-proc */
@@ -1933,6 +1934,7 @@ struct descriptor_data {
     struct descriptor_data *next;      /**< link to next descriptor		*/
     struct oasis_olc_data *olc;        /**< OLC info */
     protocol_t *pProtocol;             /**< Kavir plugin */
+    bool ai_bridge;                    /**< Connection authenticated as the AI agent bridge */
 
     struct list_data *events;
 

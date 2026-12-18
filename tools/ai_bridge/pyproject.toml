@@ -1,0 +1,19 @@
+[project]
+name = "vitalia-mcp"
+version = "0.1.0"
+description = "MCP bridge for AI agents to play Vitalia Reborn"
+requires-python = ">=3.10"
+dependencies = ["mcp>=1.2,<3"]
+
+[project.optional-dependencies]
+test = ["pytest", "pytest-asyncio"]
+
+[project.scripts]
+vitalia-mcp = "vitalia_mcp.server:main"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["vitalia_mcp"]

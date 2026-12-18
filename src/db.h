@@ -134,14 +134,15 @@
 /**/
 /* END: Assumed default locations for logfiles, mainly used in do_file. */
 
-#define CONFIG_FILE LIB_ETC "config"        /* OasisOLC * GAME CONFIG FL */
-#define PLAYER_FILE LIB_ETC "players"       /* the player database	*/
-#define MAIL_FILE LIB_ETC "plrmail"         /* for the mudmail system	*/
-#define MAIL_FILE_TMP LIB_ETC "plrmail_tmp" /* for the mudmail system	*/
-#define BAN_FILE LIB_ETC "badsites"         /* for the siteban system	*/
-#define HCONTROL_FILE LIB_ETC "hcontrol"    /* for the house system	*/
-#define TIME_FILE LIB_ETC "time"            /* for calendar system	*/
-#define CHANGE_LOG_FILE "../changelog"      /* for the changelog         */
+#define CONFIG_FILE LIB_ETC "config"             /* OasisOLC * GAME CONFIG FL */
+#define PLAYER_FILE LIB_ETC "players"            /* the player database	*/
+#define MAIL_FILE LIB_ETC "plrmail"              /* for the mudmail system	*/
+#define MAIL_FILE_TMP LIB_ETC "plrmail_tmp"      /* for the mudmail system	*/
+#define BAN_FILE LIB_ETC "badsites"              /* for the siteban system	*/
+#define AIBRIDGE_KEY_FILE LIB_ETC "aibridge.key" /* shared secret for the AI agent bridge */
+#define HCONTROL_FILE LIB_ETC "hcontrol"         /* for the house system	*/
+#define TIME_FILE LIB_ETC "time"                 /* for calendar system	*/
+#define CHANGE_LOG_FILE "../changelog"           /* for the changelog         */
 #define ROOMSDUMP_FILE LIB_ETC "roomsdump.txt"
 #define SDESCDUMP_FILE LIB_ETC "sdesc.txt"
 #define LDESCDUMP_FILE LIB_ETC "ldesc.txt"
