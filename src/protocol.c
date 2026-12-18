@@ -1687,7 +1687,31 @@ static void FilterUTF8ToASCII(char *input, char *output, int max_output_size)
     while (i < input_len && j < max_output_size - 1) {
         unsigned char c = (unsigned char)input[i];
 
-        if (c < 0x80) {
+        if (c == (unsigned char)IAC && i + 1 < input_len) {
+            /* Telnet command (GMCP/MSDP/negotiation): copy it untouched. Before this
+             * check the IAC/SB/SE bytes were replaced by '?', which broke out-of-band
+             * protocols for every client without UTF-8. */
+            unsigned char cmd = (unsigned char)input[i + 1];
+            int len = 2;
+            if (cmd == (unsigned char)WILL || cmd == (unsigned char)WONT || cmd == (unsigned char)DO ||
+                cmd == (unsigned char)DONT)
+                len = 3;
+            else if (cmd == (unsigned char)SB) {
+                /* copy up to and including IAC SE */
+                len = 2;
+                while (i + len < input_len && !((unsigned char)input[i + len - 1] == (unsigned char)IAC &&
+                                                (unsigned char)input[i + len] == (unsigned char)SE))
+                    len++;
+                len++;
+            }
+            if (i + len > input_len)
+                len = input_len - i;
+            if (j + len >= max_output_size)
+                break;
+            memcpy(output + j, input + i, len);
+            j += len;
+            i += len;
+        } else if (c < 0x80) {
             /* ASCII character, copy as-is */
             output[j++] = input[i++];
         } else if ((c & 0xE0) == 0xC0 && i + 1 < input_len) {

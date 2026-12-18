@@ -1475,6 +1475,52 @@ EVENTFUNC(get_protocols)
     return 0;
 }
 
+/* AI agent bridge authentication.
+ * The bridge (tools/ai_bridge) sends "@aibridge <token>" as the first line at the
+ * name prompt. The token must match the first line of lib/etc/aibridge.key. When
+ * the file is missing or empty the bridge is disabled. Every character that logs in
+ * or is created through an authenticated bridge connection gets PLR_AI, so other
+ * players can always see that it is controlled by an AI agent. */
+#define AIBRIDGE_PREFIX "@aibridge"
+#define AIBRIDGE_MIN_KEY 16
+
+static bool aibridge_token_valid(const char *token)
+{
+    FILE *fl;
+    char key[256];
+    size_t klen, tlen, i;
+    unsigned char diff = 0;
+
+    if (!token || !*token)
+        return FALSE;
+    if (!(fl = fopen(AIBRIDGE_KEY_FILE, "r")))
+        return FALSE;
+    if (!fgets(key, sizeof(key), fl)) {
+        fclose(fl);
+        return FALSE;
+    }
+    fclose(fl);
+    klen = strlen(key);
+    while (klen > 0 && (key[klen - 1] == '\n' || key[klen - 1] == '\r' || key[klen - 1] == ' '))
+        key[--klen] = '\0';
+    if (klen < AIBRIDGE_MIN_KEY)
+        return FALSE; /* refuse weak or placeholder keys */
+    tlen = strlen(token);
+    /* constant-time comparison over the key length */
+    diff = (unsigned char)(tlen != klen);
+    for (i = 0; i < klen; i++)
+        diff |= (unsigned char)(key[i] ^ (i < tlen ? token[i] : 0));
+    return diff == 0;
+}
+
+static void aibridge_mark(struct descriptor_data *d)
+{
+    if (d && d->ai_bridge && d->character && !IS_NPC(d->character) && !PLR_FLAGGED(d->character, PLR_AI)) {
+        SET_BIT_AR(PLR_FLAGS(d->character), PLR_AI);
+        mudlog(NRM, LVL_GOD, TRUE, "AIBRIDGE: %s marked as AI-controlled.", GET_NAME(d->character));
+    }
+}
+
 /* deal with newcomers and other non-playing sockets */
 void nanny(struct descriptor_data *d, char *arg)
 {
@@ -1513,6 +1559,21 @@ void nanny(struct descriptor_data *d, char *arg)
                 new_mobile_data(d->character);
                 GET_HOST(d->character) = strdup(d->host);
                 d->character->desc = d;
+            }
+            if (!strn_cmp(arg, AIBRIDGE_PREFIX, strlen(AIBRIDGE_PREFIX)) &&
+                (arg[strlen(AIBRIDGE_PREFIX)] == ' ' || arg[strlen(AIBRIDGE_PREFIX)] == '\0')) {
+                char *token = arg + strlen(AIBRIDGE_PREFIX);
+                skip_spaces(&token);
+                if (!d->ai_bridge && aibridge_token_valid(token)) {
+                    d->ai_bridge = TRUE;
+                    mudlog(NRM, LVL_GOD, TRUE, "AIBRIDGE: authenticated connection from [%s].", d->host);
+                    write_to_output(d, "AIBRIDGE OK\r\nNome: ");
+                } else {
+                    mudlog(BRF, LVL_GOD, TRUE, "AIBRIDGE: rejected handshake from [%s].", d->host);
+                    write_to_output(d, "AIBRIDGE FAIL\r\n");
+                    STATE(d) = CON_CLOSE;
+                }
+                return;
             }
             if (!*arg)
                 STATE(d) = CON_CLOSE;
@@ -1675,8 +1736,11 @@ void nanny(struct descriptor_data *d, char *arg)
                 }
                 /* check and make sure no other copies of this player are logged
                    in */
-                if (perform_dupe_check(d))
+                if (perform_dupe_check(d)) {
+                    aibridge_mark(d); /* reconnected to the in-game character */
                     return;
+                }
+                aibridge_mark(d);
                 if (GET_LEVEL(d->character) >= LVL_IMMORT)
                     write_to_output(d, "%s", imotd);
                 else
@@ -1793,6 +1857,7 @@ void nanny(struct descriptor_data *d, char *arg)
                 GET_PFILEPOS(d->character) = create_entry(GET_PC_NAME(d->character));
             /* Now GET_NAME() will work properly. */
             init_char(d->character);
+            aibridge_mark(d);
             save_char(d->character);
             save_player_index();
             write_to_output(d, "%s\r\n*** APERTE ENTER: ", motd);

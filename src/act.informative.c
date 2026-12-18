@@ -924,6 +924,8 @@ static void list_one_char(struct char_data *i, struct char_data *ch)
         send_to_char(ch, "%s (construindo)%s", CBRED(ch, C_NRM), CCNRM(ch, C_NRM));
     if (!IS_NPC(i) && PRF_FLAGGED(i, PRF_AFK))
         send_to_char(ch, "%s (away)%s", CCGRN(ch, C_NRM), CCNRM(ch, C_NRM));
+    if (!IS_NPC(i) && PLR_FLAGGED(i, PLR_AI))
+        send_to_char(ch, " %s(IA)%s", CCCYN(ch, C_NRM), CCNRM(ch, C_NRM));
     if (!IS_NPC(i) && PLR_FLAGGED(i, PLR_KILLER))
         send_to_char(ch, " %s(ASSASSINO)%s", CCRED(ch, C_NRM), CCNRM(ch, C_NRM));
     if (!IS_NPC(i) && PLR_FLAGGED(i, PLR_THIEF))
@@ -2659,6 +2661,8 @@ ACMD(do_who)
             /* monta indicadores de bandido/assassino */
             char outlaw_buf[64];
             outlaw_buf[0] = '\0';
+            if (PLR_FLAGGED(tch, PLR_AI))
+                strncat(outlaw_buf, " \tC(IA)\tn", sizeof(outlaw_buf) - strlen(outlaw_buf) - 1);
             if (PLR_FLAGGED(tch, PLR_KILLER))
                 strncat(outlaw_buf, " \tR(ASSASSINO)\tn", sizeof(outlaw_buf) - strlen(outlaw_buf) - 1);
             if (PLR_FLAGGED(tch, PLR_THIEF))

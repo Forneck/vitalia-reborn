@@ -2,6 +2,20 @@ TbaMUD is currently being developed by The Builder Academy. If you need any
 help, find any bugs, or have ideas for improvement please stop by TBA at 
 telnet://tbamud.com:9091 or email rumble@tbamud.com --Rumble
 @
+[Dec 18 2026] - Vitalia Reborn Development
+  feat: AI agent bridge (MCP) and PLR_AI flag (src/interpreter.c, src/structs.h, src/constants.c, src/db.h, src/act.informative.c, src/act.wizard.c, tools/ai_bridge/)
+    - New player flag PLR_AI ("AI"). Characters created or logged in through the AI bridge
+      get it automatically and show "(IA)" in who and in room listings. Gods can toggle it
+      with "set <name> ia on|off". New help entry: IA.
+    - Bridge handshake "@aibridge <key>" at the name prompt, checked against
+      lib/etc/aibridge.key (>= 16 chars, constant-time compare, missing file = disabled).
+    - tools/ai_bridge: Python MCP server (vitalia-mcp) with create_character, login,
+      send_command, read_events, get_status (MSDP/GMCP), list_sessions and logout; passwords
+      stay on the bridge host, per-session rate limit, one command per call.
+  fix: GMCP/MSDP were corrupted for clients without UTF-8 (src/protocol.c)
+    FilterUTF8ToASCII replaced telnet IAC/SB/SE bytes with '?', so out-of-band data reached
+    clients as text. Telnet command sequences are now copied untouched.
+@
 [Mar 14 2026] - Vitalia Reborn Development
   feat: Cognitive Bias Module — Shadow Timeline projection distortion (src/shadow_timeline.c, src/shadow_timeline.h, src/structs.h, src/quest.c)
     Adds systematic psychological distortions to NPC future-state projections

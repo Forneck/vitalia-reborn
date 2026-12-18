@@ -4126,6 +4126,7 @@ static struct set_struct {
                   {"karma", LVL_GOD, PC, NUMBER},        /* 70 */
                   {"reputation", LVL_GOD, BOTH, NUMBER}, /* 71 */
                   {"hthief", LVL_GOD, PC, BINARY},       /* 72 */
+                  {"ia", LVL_GOD, PC, BINARY},           /* 73 */
                   {"\n", 0, BOTH, MISC}};
 
 static int perform_set(struct char_data *ch, struct char_data *vict, int mode, char *val_arg)
@@ -4666,6 +4667,9 @@ static int perform_set(struct char_data *ch, struct char_data *vict, int mode, c
             break;
         case 72: /* hthief */
             SET_OR_REMOVE(PLR_FLAGS(vict), PLR_HTHIEF);
+            break;
+        case 73: /* ia (AI-controlled character) */
+            SET_OR_REMOVE(PLR_FLAGS(vict), PLR_AI);
             break;
         default:
             send_to_char(ch, "Can't set that!\r\n");
